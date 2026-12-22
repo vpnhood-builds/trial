@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "basedOn": "blue",
+  "tones": {
+    "Blue20": "#f6ecec",
+    "Blue50": "#fb8b90",
+    "Blue100": "#f36874",
+    "Blue200": "#950029",
+    "Blue280": "#73001e",
+    "Blue290": "#640018",
+    "Blue300": "#5d0016",
+    "Blue330": "#4e0011",
+    "Blue400": "#3b000a",
+    "Blue500": "#270005",
+    "Green100": "#ffaaad"
+  },
+  "colors": {
+    "windowBackground": "#950029",
+    "navigationBar": "#5d0016",
+    "progressBar": "#f36874"
+  }
+}

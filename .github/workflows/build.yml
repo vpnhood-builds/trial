@@ -1,0 +1,19 @@
+name: Build
+run-name: ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "The app's version, as 1.0.7", required: true, type: string }
+      targets: { description: What to build, as a JSON list, required: true, type: string }
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: vpnhood-builds/build-app/.github/workflows/build.yml@main
+    with:
+      version: ${{ inputs.version }}
+      targets: ${{ inputs.targets }}
+    secrets: inherit

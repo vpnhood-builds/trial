@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <VhAppIdBase>com.bluefoxvpn</VhAppIdBase>
+    <VhAppName>Blue Fox VPN</VhAppName>
+    <VhAppPackageTitle>BlueFoxVPN</VhAppPackageTitle>
+    <Company>Example LLC</Company>
+    <Version>1.0.7</Version>
+  </PropertyGroup>
+</Project>
