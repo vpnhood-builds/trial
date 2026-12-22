@@ -1,0 +1,82 @@
+# Tries the shared build's iPhone and Apple TV steps with a certificate and profiles made here, which no store knows.
+name: Apple, with a made-up certificate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  VERSION: 1.0.1
+
+jobs:
+  apple:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { framework: net11.0-ios, runtime: ios-arm64, platform: iOS }
+          - { framework: net11.0-tvos, runtime: tvos-arm64, platform: tvOS }
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { repository: vpnhood-builds/build-app, path: build }
+      - uses: ./build/actions/prepare
+        with: { server-access-key: "" }
+      - uses: ./build/actions/prepare-apple
+      - name: Make a certificate and its profiles
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          name="Apple Distribution: Example LLC (ABCDE12345)"
+          printf '[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=%s\nOU=ABCDE12345\nO=Example LLC\nC=US\n[v3]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$name" > made.cnf
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout made.key -out made.pem -days 300 -config made.cnf
+          openssl pkcs12 -export -inkey made.key -in made.pem -passout pass:made -out made.p12
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain made.pem
+          cat > profile.py <<'PY'
+          import base64, datetime, plistlib, ssl, subprocess, sys, uuid
+          app_id, name, platform, out = sys.argv[1:]
+          certificate = ssl.PEM_cert_to_DER_cert(open('made.pem').read())
+          now = datetime.datetime.now()
+          plist = {
+              'AppIDName': name, 'ApplicationIdentifierPrefix': ['ABCDE12345'], 'TeamIdentifier': ['ABCDE12345'], 'TeamName': 'Example LLC',
+              'CreationDate': now, 'ExpirationDate': now + datetime.timedelta(days=200), 'Name': name, 'Platform': [platform],
+              'IsXcodeManaged': False, 'TimeToLive': 200, 'UUID': str(uuid.uuid4()), 'Version': 1, 'DeveloperCertificates': [certificate],
+              'Entitlements': {
+                  'application-identifier': f'ABCDE12345.{app_id}', 'com.apple.developer.team-identifier': 'ABCDE12345', 'get-task-allow': False,
+                  'beta-reports-active': True, 'keychain-access-groups': ['ABCDE12345.*'],
+                  'com.apple.developer.applesignin': ['Default'], 'com.apple.security.application-groups': ['group.com.bluefoxvpn.ios'],
+                  'com.apple.developer.networking.networkextension': ['packet-tunnel-provider'],
+              },
+          }
+          open('profile.plist', 'wb').write(plistlib.dumps(plist))
+          subprocess.run(['openssl', 'cms', '-sign', '-nodetach', '-outform', 'DER', '-binary', '-in', 'profile.plist', '-signer', 'made.pem', '-inkey', 'made.key', '-out', out], check=True)
+          PY
+          python3 profile.py com.bluefoxvpn.ios "Made-up app" ${{ matrix.platform }} app.mobileprovision
+          python3 profile.py com.bluefoxvpn.ios.networkextension "Made-up extension" ${{ matrix.platform }} extension.mobileprovision
+          {
+            echo "CERTIFICATE_BASE64=$(base64 < made.p12 | tr -d '\n')"
+            echo "CERTIFICATE_PASSWORD=made"
+            echo "APP_PROFILE_BASE64=$(base64 < app.mobileprovision | tr -d '\n')"
+            echo "EXTENSION_PROFILE_BASE64=$(base64 < extension.mobileprovision | tr -d '\n')"
+          } >> "$GITHUB_ENV"
+      - name: Build the app
+        run: bash build/scripts/build-apple.sh ${{ matrix.framework }} ${{ matrix.runtime }}
+      - name: Say what came out
+        run: |
+          set -euo pipefail
+          ls -la out
+          mkdir look && cd look && unzip -q ../out/*.ipa
+          app=$(ls -d Payload/*.app)
+          for bundle in "$app" "$app"/PlugIns/*.appex; do
+            echo "== $bundle"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$bundle/Info.plist"
+            security cms -D -i "$bundle/embedded.mobileprovision" | grep -A1 '<key>Name</key>' | tail -1
+            codesign -dvv "$bundle" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier"
+          done
+      - uses: actions/upload-artifact@v7
+        with: { name: "apple-${{ matrix.platform }}", path: out/*, if-no-files-found: error, retention-days: 1, compression-level: 0 }
